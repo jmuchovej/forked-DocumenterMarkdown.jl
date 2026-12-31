@@ -147,3 +147,56 @@ end
         end
     end
 end
+
+# The anchor of a method with two or more arguments contains a space
+# (`pair-Tuple{Any, Any}`), and CommonMark ends the destination of a link at a space.
+# The space is written as %20 in the destinations of links, which a browser decodes
+# before it looks for the anchor. The `id` of the anchor keeps the space.
+module Spaces
+    """
+        pair(x, y)
+
+    A method of two arguments.
+    """
+    pair(x, y) = (x, y)
+end
+
+@testset "link destinations with spaces" begin
+    id = "Main.Spaces.pair-Tuple{Any, Any}"
+    encoded = "Main.Spaces.pair-Tuple{Any,%20Any}"
+    for style in (:plain, :admonition)
+        mktempdir() do dir
+            mkpath(joinpath(dir, "src"))
+            write(joinpath(dir, "src", "index.md"), """
+                # Index
+
+                ```@meta
+                CurrentModule = $(Spaces)
+                ```
+
+                ```@index
+                ```
+
+                See [`pair(x, y)`](@ref).
+
+                ```@docs
+                pair(::Any, ::Any)
+                ```
+                """)
+            makedocs(; root=dir, sitename="spaces", format=Markdown(docstrings=style),
+                     modules=[Spaces], remotes=nothing, doctest=false)
+            page = read(joinpath(dir, "build", "index.md"), String)
+            # the index and the cross-reference
+            @test occursin("- [`Main.Spaces.pair`](index.md#$encoded)", page)
+            @test occursin("[`pair(x, y)`](index.md#$encoded)", page)
+            # no destination of a link contains a space
+            @test !occursin(r"\]\([^)\n]* [^)\n]*\)", page)
+            if style === :plain
+                @test occursin("<a id='$id' href='#$id'>#</a>", page)
+            else
+                @test occursin("\n<a id='$id'></a>\n", page)
+                @test occursin("docstring \"[`Main.Spaces.pair`](#$encoded) &mdash; ", page)
+            end
+        end
+    end
+end

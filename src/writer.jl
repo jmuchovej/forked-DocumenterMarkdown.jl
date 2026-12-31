@@ -104,6 +104,12 @@ end
 # page (with the extension .md for pages), as in the Markdown backend of Documenter 0.27.
 relative(path, page, doc) = replace(relpath(path, pagedir(page, doc)), "\\" => "/")
 
+# The destination of a link as it is written. CommonMark ends a destination at a space,
+# and the anchor of a method with two or more arguments contains one
+# (`func-Tuple{Any, Any}`), so a space is written as %20. A browser decodes the fragment
+# before it looks for the anchor, whose `id` keeps the space.
+destination(url) = replace(url, " " => "%20")
+
 # A copy of the children of `node` as the children of `parent`, with the Documenter
 # elements inside plain elements (links and images) replaced by elements of MarkdownAST,
 # which the standard library `Markdown` knows. They cannot be copied as they are: a
@@ -133,11 +139,12 @@ function plainelement(e, page, doc)
         mdext(e.path) == mdext(ownpath) && return MarkdownAST.Link("#", "")
     e isa Documenter.PageLink &&
         return MarkdownAST.Link(
-            relative(mdext(relpath(e.page.build, doc.user.build)), page, doc) *
-            (isempty(e.fragment) ? "" : "#" * e.fragment), "")
+            destination(relative(mdext(relpath(e.page.build, doc.user.build)), page, doc) *
+                        (isempty(e.fragment) ? "" : "#" * e.fragment)), "")
     e isa Documenter.LocalLink &&
         return MarkdownAST.Link(
-            relative(e.path, page, doc) * (isempty(e.fragment) ? "" : "#" * e.fragment), "")
+            destination(relative(e.path, page, doc) *
+                        (isempty(e.fragment) ? "" : "#" * e.fragment)), "")
     e isa Documenter.LocalImage && return MarkdownAST.Image(relative(e.path, page, doc), "")
     return deepcopy(e)
 end
@@ -191,7 +198,7 @@ function render(io::IO, node::Node, docs::Documenter.DocsNode, page, doc)
     else
         # A box: the anchor for links, then an admonition or a details block with the
         # name (a link to the anchor) and the category as its title.
-        title = replace("[`$name`](#$id) &mdash; $category", '"' => "&quot;")
+        title = replace("[`$name`](#$(destination(id))) &mdash; $category", '"' => "&quot;")
         println(io, "\n<a id='$id'></a>\n")
         println(io, style === :details ? "???+" : "!!!", " docstring \"", title, "\"\n")
     end
@@ -224,7 +231,7 @@ end
 function render(io::IO, ::Node, index::Documenter.IndexNode, page, doc)
     for (object, _, page, mod, cat) in index.elements
         page = mdext(page)
-        url = string(page, "#", Documenter.slugify(object))
+        url = destination(string(page, "#", Documenter.slugify(object)))
         println(io, "- [`", Documenter.bindingstring(object.binding), "`](", url, ")")
     end
     println(io)
@@ -236,7 +243,7 @@ function render(io::IO, ::Node, contents::Documenter.ContentsNode, page, doc)
         # headers above the requested minimal depth are left out
         level = header.element.level - contents.mindepth + 1
         level < 1 && continue
-        url = string(mdext(path), Documenter.anchor_fragment(anchor))
+        url = destination(string(mdext(path), Documenter.anchor_fragment(anchor)))
         print(io, "    "^(level - 1), "- [", inline_text(header, page, doc), "](", url, ")")
         println(io)
     end
